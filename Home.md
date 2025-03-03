@@ -21,4 +21,16 @@ To get started with the Clean DDD Framework:
 3. Run the development server: `yarn dev`
 4. Run tests: `yarn test`
 
-See the [CLAUDE.md](../CLAUDE.md) file for more detailed build and test commands.
+## Key Commands
+
+```bash
+yarn build              # Build project
+yarn lint               # Run eslint
+yarn format             # Run prettier
+yarn test               # Run tests
+yarn test:watch         # Run tests in watch mode
+yarn test -- -t "test name" # Run specific test
+yarn dev                # Start development server
+```
+
+See the [CLAUDE.md](../CLAUDE.md) file for more detailed information about the project.
