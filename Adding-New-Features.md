@@ -13,104 +13,154 @@ Determine which existing context the feature belongs to, or create a new one if 
 - If the feature is shared across contexts, add it to `SharedKernel`
 - If it's a completely new domain, create a new bounded context
 
-Example: For a "Delete User" feature, use the existing `Users` context.
+Example: For a "Create User" feature, use the existing `Users` context.
 
 ### 2. Define Domain Model
 
 Start by defining or updating the domain model. This includes entities, value objects, and domain events.
 
-Example for "Delete User":
-- No new entities needed (User entity already exists)
-- Define a domain event to signal user deletion:
+Example for User entity:
 
 ```typescript
-// src/Contexts/Users/Domain/User/Events/UserDeletedEvent.ts
-export class UserDeletedEvent extends Event<{ id: string }> {
-  constructor(payload: { id: string }) {
+// Domain entity with business logic
+export class User extends Entity {
+  #email: UserEmail;
+  #active: boolean;
+
+  private constructor(id: string, email: UserEmail, active: boolean) {
+    super(id);
+    this.#email = email;
+    this.#active = active;
+  }
+
+  static create(email: string): ResultValue<User> {
+    const emailResult = UserEmail.create(email);
+    if (emailResult.isFailure()) return Result.fail(emailResult.error);
+    
+    const id = uuidv4();
+    return Result.ok(new User(id, emailResult.data, false));
+  }
+
+  activate(): ResultValue<void> {
+    if (this.#active) return Result.fail(new UserAlreadyActiveError());
+    this.#active = true;
+    return Result.ok();
+  }
+
+  get email(): UserEmail { return this.#email; }
+  get isActive(): boolean { return this.#active; }
+}
+```
+
+### 3. Implement Application Layer
+
+Create the necessary command and query handlers in the Application layer.
+
+Example for "Create User" command:
+
+```typescript
+export class CreateUserCommand extends Event<{ email: string }> {
+  constructor(payload: { email: string }) {
     super(payload);
+  }
+}
+
+export class CreateUserCommandHandler extends CommandHandler<CreateUserCommand> {
+  constructor(private userRepository: IUserRepository) {
+    super();
+  }
+
+  async execute(command: CreateUserCommand): Promise<ResultValue<string>> {
+    // Create domain entity
+    const userResult = User.create(command.payload.email);
+    if (userResult.isFailure()) return Result.fail(userResult.error);
+    
+    const user = userResult.data;
+    
+    // Save entity
+    await this.userRepository.save(user);
+    
+    // Return ID
+    return Result.ok(user.id);
   }
 }
 ```
 
-### 3. Implement Use Cases
-
-Create the necessary command and query handlers in the Application layer.
-
-Example for "Delete User":
+Example for "Get Users" query:
 
 ```typescript
-// src/Contexts/Users/Application/Commands/DeleteUser/DeleteUserCommandEvent.ts
-export class DeleteUserCommandEvent extends Event<{ id: string }> {
-  constructor(payload: { id: string }) {
-    super(payload);
-  }
+// Query interface - defined in domain layer
+export interface IUserQueries {
+  getAll(): Promise<UserDTO[]>;
+  getById(id: string): Promise<UserDTO | null>;
 }
 
-// src/Contexts/Users/Application/Commands/DeleteUser/DeleteUserCommandHandler.ts
-export class DeleteUserCommandHandler extends CommandHandler<DeleteUserCommandEvent> {
-  #userRepository: IUserRepository;
-  #eventBus: EventBus;
-
-  constructor(userRepository: IUserRepository, eventBus: EventBus) {
+// Query handler - using the query service
+export class GetUsersQueryHandler extends QueryHandler<void, UserDTO[]> {
+  constructor(private userQueries: IUserQueries) {
     super();
-    this.#userRepository = userRepository;
-    this.#eventBus = eventBus;
   }
-
-  async execute(command: DeleteUserCommandEvent): Promise<Result<void>> {
-    const { id } = command.payload;
-    
-    // Create value object for ID
-    const userIdOrError = UserId.create(id);
-    if (userIdOrError.isFailure()) {
-      return Result.fail(userIdOrError.error);
-    }
-    
-    const userId = userIdOrError.data;
-    
-    // Check if user exists
-    const user = await this.#userRepository.findById(userId);
-    if (!user) {
-      return Result.fail(new UserNotFoundError(`User with id ${id} not found`));
-    }
-    
-    // Delete user
-    await this.#userRepository.delete(userId);
-    
-    // No need to explicitly publish domain event as it is handled by the entity
-    
-    return Result.ok();
+  
+  async execute(): Promise<UserDTO[]> {
+    return this.userQueries.getAll();
   }
 }
-
-// src/Contexts/Users/Application/Commands/DeleteUser/index.ts
-export * from './DeleteUserCommandEvent';
-export * from './DeleteUserCommandHandler';
 ```
 
 ### 4. Add Infrastructure Components
 
-Implement any necessary infrastructure components (repositories, services, etc.).
+Implement any necessary infrastructure components (repositories for write, query services for read).
 
-Example for "Delete User":
-- Update the user repository interface:
+Example repository interface:
 
 ```typescript
-// src/Contexts/Users/Domain/User/Ports/IUserRepository.ts
+// Domain layer - repository interface for writes
 export interface IUserRepository {
-  findById(id: UserId): Promise<User | null>;
-  findByEmail(email: UserEmail): Promise<User | null>;
+  findById(id: string): Promise<User | null>;
   save(user: User): Promise<void>;
-  delete(id: UserId): Promise<void>; // Add this method
+  delete(id: string): Promise<void>;
 }
 
-// src/Contexts/Users/Infrastructure/Repositories/InMemoryUserRepository.ts
+// Infrastructure layer - repository implementation
 export class InMemoryUserRepository implements IUserRepository {
-  // ... existing methods
+  #users: Map<string, User> = new Map();
   
-  async delete(id: UserId): Promise<void> {
+  async findById(id: string): Promise<User | null> {
+    return this.#users.get(id) || null;
+  }
+  
+  async save(user: User): Promise<void> {
+    this.#users.set(user.id, user);
+  }
+  
+  async delete(id: string): Promise<void> {
+    this.#users.delete(id);
+  }
+}
+
+// Infrastructure layer - query service implementation
+export class InMemoryUserQueries implements IUserQueries {
+  constructor(private dataSource: DataSource) {}
+  
+  async getAll(): Promise<UserDTO[]> {
     const users = this.dataSource.getCollection<User>('users');
-    delete users[id.value];
+    return Object.values(users).map(user => ({
+      id: user.id,
+      email: user.email.value,
+      isActive: user.isActive
+    }));
+  }
+  
+  async getById(id: string): Promise<UserDTO | null> {
+    const users = this.dataSource.getCollection<User>('users');
+    const user = users[id];
+    if (!user) return null;
+    
+    return {
+      id: user.id,
+      email: user.email.value,
+      isActive: user.isActive
+    };
   }
 }
 ```
@@ -119,84 +169,24 @@ export class InMemoryUserRepository implements IUserRepository {
 
 Define routes and implement controller methods for the new feature.
 
-Example for "Delete User":
+Example for "Create User":
 
 ```typescript
-// src/Contexts/Users/Presentation/API/REST/Routes/user.routes.schema.ts
-// Add schema for delete user endpoint
-export const deleteUserSchema = {
-  params: {
-    type: 'object',
-    required: ['id'],
-    properties: {
-      id: { type: 'string' },
-    },
-  },
-  response: {
-    200: {
-      type: 'object',
-      properties: {
-        success: { type: 'boolean' },
-      },
-    },
-    400: {
-      type: 'object',
-      properties: {
-        success: { type: 'boolean' },
-        error: { type: 'string' },
-      },
-    },
-    404: {
-      type: 'object',
-      properties: {
-        success: { type: 'boolean' },
-        error: { type: 'string' },
-      },
-    },
-    500: {
-      type: 'object',
-      properties: {
-        success: { type: 'boolean' },
-        error: { type: 'string' },
-      },
-    },
-  },
-};
-
-// src/Contexts/Users/Presentation/API/REST/Routes/user.routes.ts
-// Add a new route
-export default function UserRoutes(
-  fastify: FastifyInstance,
-  _: FastifyPluginOptions,
-  done: (err?: Error) => void
-): void {
-  // ... existing routes
-  
-  fastify.delete(
-    '/:id',
-    { schema: deleteUserSchema },
-    userController.deleteUser.bind(userController)
-  );
-  
-  done();
-}
-
-// src/Contexts/Users/Presentation/API/REST/Controllers/FastifyUserController.ts
-// Add a new controller method
-async deleteUser(
+// Controller method
+async createUser(
   request: FastifyRequest<{
-    Params: { id: string };
+    Body: { email: string };
   }>,
   reply: FastifyReply
-): Promise<DeleteUserResponse> {
+): Promise<void> {
   try {
-    const event = new DeleteUserCommandEvent({
-      id: request.params.id,
+    const command = new CreateUserCommand({
+      email: request.body.email
     });
 
-    const result = await this.#application.getCommandHandlerFor(
-      DeleteUserCommandEvent
-    ).execute(event);
+    const result = await this.application.getCommandHandlerFor(
+      CreateUserCommand
+    ).execute(command);
 
     if (result.isFailure()) {
       return reply.code(400).send({
@@ -205,8 +195,9 @@ async deleteUser(
       });
     }
 
-    return reply.code(200).send({
+    return reply.code(201).send({
       success: true,
+      id: result.data,
     });
   } catch (error) {
     return reply.code(500).send({
@@ -215,26 +206,44 @@ async deleteUser(
     });
   }
 }
+
+// Route definition
+export default function UserRoutes(
+  fastify: FastifyInstance,
+  _: FastifyPluginOptions,
+  done: (err?: Error) => void
+): void {
+  fastify.post(
+    '/',
+    { schema: createUserSchema },
+    userController.createUser.bind(userController)
+  );
+  
+  // ... other routes
+  
+  done();
+}
 ```
 
 ### 6. Register Components in Module
 
 Register the new components in the appropriate module.
 
-Example for "Delete User":
+Example module registration:
 
 ```typescript
-// src/Contexts/Users/module.local.ts
-export function createUsersModule(): Module {
-  return new ModuleBuilder(Symbol('Users'))
-    // ... existing registrations
-    .addCommand({
-      event: DeleteUserCommandEvent,
-      handler: new DeleteUserCommandHandler(userRepository, eventBus),
-    })
-    // Add any event handlers for UserDeletedEvent if needed
-    .build();
-}
+// Building and registering modules
+const usersModule = new ModuleBuilder(Symbol('Users'))
+  .setCommand({
+    event: CreateUserCommand,
+    handlers: [new CreateUserCommandHandler(userRepository)]
+  })
+  .setQuery(new GetUsersQueryHandler(userQueries))
+  .setDomainEvent({
+    event: UserCreatedEvent,
+    handlers: [new UserCreatedHandler()]
+  })
+  .build();
 ```
 
 ## Testing New Features
@@ -244,62 +253,41 @@ export function createUsersModule(): Module {
 3. Write end-to-end tests for API endpoints
 4. Test both success and failure scenarios
 
-Example test for "Delete User":
+Example test for "Create User":
 
 ```typescript
-// src/Contexts/Users/Application/Commands/DeleteUser/DeleteUserCommandHandler.spec.ts
-describe('DeleteUserCommandHandler', () => {
-  let handler: DeleteUserCommandHandler;
-  let userRepository: MockedUserRepository;
-  let eventBus: MockedEventBus;
+describe('CreateUserCommandHandler', () => {
+  let handler: CreateUserCommandHandler;
+  let userRepository: MockUserRepository;
   
   beforeEach(() => {
-    userRepository = new MockedUserRepository();
-    eventBus = new MockedEventBus();
-    handler = new DeleteUserCommandHandler(userRepository, eventBus);
+    userRepository = new MockUserRepository();
+    handler = new CreateUserCommandHandler(userRepository);
   });
   
-  it('should delete a user when it exists', async () => {
+  it('should create a user when email is valid', async () => {
     // Arrange
-    const userIdOrError = UserId.create('test-id');
-    const userEmailOrError = UserEmail.create('test@example.com');
-    expect(userIdOrError.isSuccess()).toBe(true);
-    expect(userEmailOrError.isSuccess()).toBe(true);
-    
-    const userId = userIdOrError.data;
-    const userEmail = userEmailOrError.data;
-    
-    const userOrError = User.create({
-      id: userId,
-      email: userEmail,
-    });
-    
-    expect(userOrError.isSuccess()).toBe(true);
-    const user = userOrError.data;
-    
-    await userRepository.save(user);
-    jest.spyOn(userRepository, 'delete');
+    const email = "test@example.com";
+    jest.spyOn(userRepository, 'save');
     
     // Act
-    const command = new DeleteUserCommandEvent({ id: 'test-id' });
+    const command = new CreateUserCommand({ email });
     const result = await handler.execute(command);
     
     // Assert
     expect(result.isSuccess()).toBe(true);
-    expect(userRepository.delete).toHaveBeenCalledWith(expect.objectContaining({ value: 'test-id' }));
+    expect(userRepository.save).toHaveBeenCalled();
+    expect(typeof result.data).toBe('string'); // ID was returned
   });
   
-  it('should fail when user does not exist', async () => {
-    // Arrange
-    jest.spyOn(userRepository, 'findById').mockResolvedValue(null);
-    
+  it('should fail when email is invalid', async () => {
     // Act
-    const command = new DeleteUserCommandEvent({ id: 'non-existent-id' });
+    const command = new CreateUserCommand({ email: 'invalid-email' });
     const result = await handler.execute(command);
     
     // Assert
     expect(result.isFailure()).toBe(true);
-    expect(result.error).toBeInstanceOf(UserNotFoundError);
+    expect(result.error).toBeInstanceOf(InvalidEmailError);
   });
 });
 ```
@@ -311,24 +299,39 @@ For features that span multiple bounded contexts:
 1. Use domain events for communication between bounded contexts
 2. Define shared concepts in the `SharedKernel` directory if needed
 3. Ensure each context maintains its own domain model integrity
-4. Use event handlers in one context to react to events from another context
+4. Use saga pattern for complex workflows across boundaries
 
-Example: User creation triggering some operation tracking:
+Example: Saga to manage user registration flow:
 
 ```typescript
-// src/Contexts/Users/Application/Events/UserCreatedHandler.ts
-export class UserCreatedHandler extends EventHandler<UserCreatedEvent> {
-  #operationRepository: IOperationRepository;
-
-  constructor(operationRepository: IOperationRepository) {
-    super();
-    this.#operationRepository = operationRepository;
+// src/Contexts/Users/Application/Sagas/UserRegistrationSaga.ts
+export class UserRegistrationSaga {
+  constructor(
+    private commandBus: CommandBus,
+    private eventBus: EventBus
+  ) {
+    // Subscribe to relevant events
+    this.eventBus.subscribe(UserCreatedEvent, this.onUserCreated.bind(this));
+    this.eventBus.subscribe(UserVerifiedEvent, this.onUserVerified.bind(this));
   }
 
-  async execute(event: UserCreatedEvent): Promise<void> {
-    // Perform cross-boundary operation tracking
-    const operation = Operation.fromEvent(event);
-    await this.#operationRepository.save(operation);
+  private async onUserCreated(event: UserCreatedEvent): Promise<void> {
+    // When user is created, initiate verification process
+    await this.commandBus.dispatch(
+      new SendVerificationEmailCommand({
+        userId: event.payload.id,
+        email: event.payload.email
+      })
+    );
+  }
+
+  private async onUserVerified(event: UserVerifiedEvent): Promise<void> {
+    // When user is verified, update user status
+    await this.commandBus.dispatch(
+      new ActivateUserCommand({
+        userId: event.payload.id
+      })
+    );
   }
 }
 ```
