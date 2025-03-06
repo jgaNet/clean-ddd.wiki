@@ -33,7 +33,7 @@ The Execution Context is integrated at key points in the system:
 1. **HTTP Layer**: Every request receives a unique context
 2. **Command Handling**: Commands execute with context awareness
 3. **Query Handling**: Queries receive context for logging
-4. **Operation Tracking**: Operations carry context through the system
+4. **Tracker**: TrackedOperations carry context through the system
 
 ## Benefits
 

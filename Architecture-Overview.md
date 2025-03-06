@@ -25,7 +25,7 @@ Dependencies point inward, with inner layers having no knowledge of outer layers
 
 The project applies DDD principles:
 
-- **Bounded Contexts**: Separate domains (Users, Operations) with clear boundaries
+- **Bounded Contexts**: Separate domains (Users, Tracker) with clear boundaries
 - **Ubiquitous Language**: Consistent terminology within each context
 - **Entity Objects**: Objects with identity and lifecycle (User)
 - **Value Objects**: Immutable objects representing attributes (UserEmail, UserId)
@@ -47,7 +47,7 @@ The project implements Command Query Responsibility Segregation:
 
 - **Event-Driven Architecture**: Communication between bounded contexts via events
 - **Result Pattern**: Operations return Result objects for explicit success/failure handling
-- **Operation Tracking**: Commands tracked as operations with status and metadata
+- **Tracker**: Commands tracked as operations with status and metadata
 - **Module Builder Pattern**: Fluent API for wiring modules together
 - **Repository Pattern**: Abstraction for data persistence
 - **Mapper Pattern**: For translating between domain and DTO representations

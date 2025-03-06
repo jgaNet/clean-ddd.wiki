@@ -10,12 +10,12 @@ src/
 ├── Bootstrap/                # Application setup and configuration
 │   └── Fastify/              # Fastify server configuration
 ├── Contexts/                 # Bounded contexts (business domains)
-│   ├── Operations/           # Operations bounded context
+│   ├── Tracker/              # Tracker bounded context
 │   │   ├── Application/      # Application layer (use cases)
 │   │   │   ├── Queries/      # Query handlers
 │   │   │   └── DTOs.ts       # Data Transfer Objects
 │   │   ├── Domain/           # Domain layer (business logic)
-│   │   │   └── Operation/    # Operation entity and related components
+│   │   │   └── TrackedOperation/    # TrackedOperation entity and related components
 │   │   ├── Infrastructure/   # Infrastructure layer
 │   │   │   ├── Queries/      # Query service implementations
 │   │   │   ├── Repositories/ # Repository implementations
@@ -82,7 +82,7 @@ Each bounded context represents a distinct business domain:
 
 The project currently has two main contexts:
 1. **Users**: Managing user creation and queries
-2. **Operations**: Tracking and querying operations
+2. **Tracker**: Tracking and querying operations
 
 ### SharedKernel
 

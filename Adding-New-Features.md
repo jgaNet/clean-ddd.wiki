@@ -9,7 +9,7 @@ This guide outlines the process for adding new features to the Clean DDD Framewo
 Determine which existing context the feature belongs to, or create a new one if needed.
 
 - If the feature is related to user management, add it to `Users`
-- If the feature is related to operation tracking, add it to `Operations`
+- If the feature is related to operation tracking, add it to `Tracker`
 - If the feature is shared across contexts, add it to `SharedKernel`
 - If it's a completely new domain, create a new bounded context
 

@@ -114,7 +114,7 @@ export function createUsersModule(): Module {
     })
     .addEvent({
       event: UserCreatedEvent,
-      handler: new UserCreatedHandler(operationRepository),
+      handler: new UserCreatedHandler(trackedOperationRepository),
     })
     .build();
 }

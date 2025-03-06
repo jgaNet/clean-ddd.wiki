@@ -602,10 +602,10 @@ export abstract class Application {
 // In an application bootstrap file
 import { Application } from '@Primitives';
 import Fastify from 'fastify';
-import { localOperationsModule } from '@Contexts/Operations/module.local';
+import { localTrackerModule } from '@Contexts/Tracker/module.local';
 import { localUsersModule } from '@Contexts/Users/module.local';
 import { userRoutes } from '@Contexts/Users/Presentation/API/REST/Routes';
-import { operationRoutes } from '@Contexts/Operations/Presentation/API/REST/Routes';
+import { operationRoutes } from '@Contexts/Tracker/Presentation/API/REST/Routes';
 
 class FastifyApplication extends Application {
   fastify;
@@ -633,11 +633,11 @@ class FastifyApplication extends Application {
 
 // Create application with modules
 export default await new FastifyApplication()
-  .setEventBus(localOperationsModule.eventBus)
-  .registerModule(localOperationsModule)
+  .setEventBus(localTrackerModule.eventBus)
+  .registerModule(localTrackerModule)
   .registerModule(localUsersModule)
   .registerRoutes('/operations', operationRoutes, {
-    operationsModule: localOperationsModule,
+    trackerModule: localTrackerModule,
   })
   .registerRoutes('/users', userRoutes, {
     usersModule: localUsersModule,
@@ -645,14 +645,14 @@ export default await new FastifyApplication()
   .run();
 ```
 
-## Operation Tracking
+## Tracker
 
-### Operation
+### TrackedOperation
 
 Tracks the lifecycle of a command or event:
 
 ```typescript
-// Definition in @Contexts/Operations/Domain/Operation/Operation.ts
+// Definition in @Contexts/Tracker/Domain/TrackedOperation/TrackedOperation.ts
 import { Event, Result, IResult, EventBus } from '@Primitives';
 import { OperationStatus, IOperation } from './DTOs';
 
@@ -706,7 +706,7 @@ export class Operation<T extends Event<unknown>> implements IOperation<T> {
 ```typescript
 // In an operation event bus implementation
 import { EventBus, Event, EventHandler, CommandHandler, IEventEmitter } from '@Primitives';
-import { Operation, IOperationRepository } from '@Contexts/Operations/Domain/Operation';
+import { Operation, IOperationRepository } from '@Contexts/Tracker/Domain/TrackedOperation';
 
 export class OperatedEventBus implements EventBus {
   #eventEmitter: IEventEmitter;
@@ -752,7 +752,7 @@ export class OperatedEventBus implements EventBus {
 Enum representing the possible states of an operation:
 
 ```typescript
-// Definition in @Contexts/Operations/Domain/Operation/OperationStatus.ts
+// Definition in @Contexts/Tracker/Domain/TrackedOperation/TrackedOperationStatus.ts
 export enum OperationStatus {
   PENDING = 'PENDING',
   SUCCESS = 'SUCCESS',
