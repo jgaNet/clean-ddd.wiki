@@ -8,46 +8,51 @@ This guide outlines the process for adding new features to the Clean DDD Framewo
 
 Determine which existing context the feature belongs to, or create a new one if needed.
 
-- If the feature is related to user management, add it to `Users`
+- If the feature is related to note management, add it to `Notes`
+- If the feature is related to authentication, add it to `Security`
 - If the feature is related to operation tracking, add it to `Tracker`
 - If the feature is shared across contexts, add it to `SharedKernel`
 - If it's a completely new domain, create a new bounded context
 
-Example: For a "Create User" feature, use the existing `Users` context.
+Example: For a "Create Note" feature, use the existing `Notes` context.
 
 ### 2. Define Domain Model
 
 Start by defining or updating the domain model. This includes entities, value objects, and domain events.
 
-Example for User entity:
+Example for Note entity:
 
 ```typescript
 // Domain entity with business logic
-export class User extends Entity {
-  #email: UserEmail;
+export class Note extends Entity {
+  #title: string;
+  #content: string;
   #active: boolean;
 
-  private constructor(id: string, email: UserEmail, active: boolean) {
+  private constructor(id: string, title: string, content: string, active: boolean) {
     super(id);
-    this.#email = email;
+    this.#title = title;
+    this.#content = content;
     this.#active = active;
   }
 
-  static create(email: string): ResultValue<User> {
-    const emailResult = UserEmail.create(email);
-    if (emailResult.isFailure()) return Result.fail(emailResult.error);
+  static create(noteDto: INoteDTO): ResultValue<Note> {
+    if (!noteDto.title) {
+      return Result.fail(new InvalidNoteTitleError());
+    }
     
     const id = uuidv4();
-    return Result.ok(new User(id, emailResult.data, false));
+    return Result.ok(new Note(id, noteDto.title, noteDto.content || '', false));
   }
 
   activate(): ResultValue<void> {
-    if (this.#active) return Result.fail(new UserAlreadyActiveError());
+    if (this.#active) return Result.fail(new NoteAlreadyActiveError());
     this.#active = true;
     return Result.ok();
   }
 
-  get email(): UserEmail { return this.#email; }
+  get title(): string { return this.#title; }
+  get content(): string { return this.#content; }
   get isActive(): boolean { return this.#active; }
 }
 ```
@@ -56,53 +61,56 @@ export class User extends Entity {
 
 Create the necessary command and query handlers in the Application layer.
 
-Example for "Create User" command:
+Example for "Create Note" command:
 
 ```typescript
-export class CreateUserCommand extends Event<{ email: string }> {
-  constructor(payload: { email: string }) {
+export class CreateNoteCommand extends Event<{ title: string; content: string }> {
+  constructor(payload: { title: string; content: string }) {
     super(payload);
   }
 }
 
-export class CreateUserCommandHandler extends CommandHandler<CreateUserCommand> {
-  constructor(private userRepository: IUserRepository) {
+export class CreateNoteCommandHandler extends CommandHandler<CreateNoteCommand> {
+  constructor(private noteRepository: INoteRepository) {
     super();
   }
 
-  async execute(command: CreateUserCommand): Promise<ResultValue<string>> {
+  async execute(command: CreateNoteCommand): Promise<ResultValue<string>> {
     // Create domain entity
-    const userResult = User.create(command.payload.email);
-    if (userResult.isFailure()) return Result.fail(userResult.error);
+    const noteResult = Note.create({
+      title: command.payload.title,
+      content: command.payload.content
+    });
+    if (noteResult.isFailure()) return Result.fail(noteResult.error);
     
-    const user = userResult.data;
+    const note = noteResult.data;
     
     // Save entity
-    await this.userRepository.save(user);
+    await this.noteRepository.save(note);
     
     // Return ID
-    return Result.ok(user.id);
+    return Result.ok(note.id);
   }
 }
 ```
 
-Example for "Get Users" query:
+Example for "Get Notes" query:
 
 ```typescript
 // Query interface - defined in domain layer
-export interface IUserQueries {
-  getAll(): Promise<UserDTO[]>;
-  getById(id: string): Promise<UserDTO | null>;
+export interface INoteQueries {
+  getAll(): Promise<NoteDTO[]>;
+  getById(id: string): Promise<NoteDTO | null>;
 }
 
 // Query handler - using the query service
-export class GetUsersQueryHandler extends QueryHandler<void, UserDTO[]> {
-  constructor(private userQueries: IUserQueries) {
+export class GetNotesQueryHandler extends QueryHandler<void, NoteDTO[]> {
+  constructor(private noteQueries: INoteQueries) {
     super();
   }
   
-  async execute(): Promise<UserDTO[]> {
-    return this.userQueries.getAll();
+  async execute(): Promise<NoteDTO[]> {
+    return this.noteQueries.getAll();
   }
 }
 ```
@@ -115,51 +123,53 @@ Example repository interface:
 
 ```typescript
 // Domain layer - repository interface for writes
-export interface IUserRepository {
-  findById(id: string): Promise<User | null>;
-  save(user: User): Promise<void>;
+export interface INoteRepository {
+  findById(id: string): Promise<Note | null>;
+  save(note: Note): Promise<void>;
   delete(id: string): Promise<void>;
 }
 
 // Infrastructure layer - repository implementation
-export class InMemoryUserRepository implements IUserRepository {
-  #users: Map<string, User> = new Map();
+export class InMemoryNoteRepository implements INoteRepository {
+  #notes: Map<string, Note> = new Map();
   
-  async findById(id: string): Promise<User | null> {
-    return this.#users.get(id) || null;
+  async findById(id: string): Promise<Note | null> {
+    return this.#notes.get(id) || null;
   }
   
-  async save(user: User): Promise<void> {
-    this.#users.set(user.id, user);
+  async save(note: Note): Promise<void> {
+    this.#notes.set(note.id, note);
   }
   
   async delete(id: string): Promise<void> {
-    this.#users.delete(id);
+    this.#notes.delete(id);
   }
 }
 
 // Infrastructure layer - query service implementation
-export class InMemoryUserQueries implements IUserQueries {
+export class InMemoryNoteQueries implements INoteQueries {
   constructor(private dataSource: DataSource) {}
   
-  async getAll(): Promise<UserDTO[]> {
-    const users = this.dataSource.getCollection<User>('users');
-    return Object.values(users).map(user => ({
-      id: user.id,
-      email: user.email.value,
-      isActive: user.isActive
+  async getAll(): Promise<NoteDTO[]> {
+    const notes = this.dataSource.getCollection<Note>('notes');
+    return Object.values(notes).map(note => ({
+      id: note.id,
+      title: note.title,
+      content: note.content,
+      isActive: note.isActive
     }));
   }
   
-  async getById(id: string): Promise<UserDTO | null> {
-    const users = this.dataSource.getCollection<User>('users');
-    const user = users[id];
-    if (!user) return null;
+  async getById(id: string): Promise<NoteDTO | null> {
+    const notes = this.dataSource.getCollection<Note>('notes');
+    const note = notes[id];
+    if (!note) return null;
     
     return {
-      id: user.id,
-      email: user.email.value,
-      isActive: user.isActive
+      id: note.id,
+      title: note.title,
+      content: note.content,
+      isActive: note.isActive
     };
   }
 }
@@ -169,23 +179,24 @@ export class InMemoryUserQueries implements IUserQueries {
 
 Define routes and implement controller methods for the new feature.
 
-Example for "Create User":
+Example for "Create Note":
 
 ```typescript
 // Controller method
-async createUser(
+async createNote(
   request: FastifyRequest<{
-    Body: { email: string };
+    Body: { title: string; content: string };
   }>,
   reply: FastifyReply
 ): Promise<void> {
   try {
-    const command = new CreateUserCommand({
-      email: request.body.email
+    const command = new CreateNoteCommand({
+      title: request.body.title,
+      content: request.body.content
     });
 
     const result = await this.application.getCommandHandlerFor(
-      CreateUserCommand
+      CreateNoteCommand
     ).execute(command);
 
     if (result.isFailure()) {
@@ -208,15 +219,15 @@ async createUser(
 }
 
 // Route definition
-export default function UserRoutes(
+export default function NoteRoutes(
   fastify: FastifyInstance,
   _: FastifyPluginOptions,
   done: (err?: Error) => void
 ): void {
   fastify.post(
     '/',
-    { schema: createUserSchema },
-    userController.createUser.bind(userController)
+    { schema: createNoteSchema },
+    noteController.createNote.bind(noteController)
   );
   
   // ... other routes
@@ -233,15 +244,15 @@ Example module registration:
 
 ```typescript
 // Building and registering modules
-const usersModule = new ModuleBuilder(Symbol('Users'))
+const notesModule = new ModuleBuilder(Symbol('Notes'))
   .setCommand({
-    event: CreateUserCommand,
-    handlers: [new CreateUserCommandHandler(userRepository)]
+    event: CreateNoteCommand,
+    handlers: [new CreateNoteCommandHandler(noteRepository)]
   })
-  .setQuery(new GetUsersQueryHandler(userQueries))
+  .setQuery(new GetNotesQueryHandler(noteQueries))
   .setDomainEvent({
-    event: UserCreatedEvent,
-    handlers: [new UserCreatedHandler()]
+    event: NoteCreatedEvent,
+    handlers: [new NoteCreatedHandler()]
   })
   .build();
 ```
@@ -253,41 +264,42 @@ const usersModule = new ModuleBuilder(Symbol('Users'))
 3. Write end-to-end tests for API endpoints
 4. Test both success and failure scenarios
 
-Example test for "Create User":
+Example test for "Create Note":
 
 ```typescript
-describe('CreateUserCommandHandler', () => {
-  let handler: CreateUserCommandHandler;
-  let userRepository: MockUserRepository;
+describe('CreateNoteCommandHandler', () => {
+  let handler: CreateNoteCommandHandler;
+  let noteRepository: MockNoteRepository;
   
   beforeEach(() => {
-    userRepository = new MockUserRepository();
-    handler = new CreateUserCommandHandler(userRepository);
+    noteRepository = new MockNoteRepository();
+    handler = new CreateNoteCommandHandler(noteRepository);
   });
   
-  it('should create a user when email is valid', async () => {
+  it('should create a note when title is valid', async () => {
     // Arrange
-    const email = "test@example.com";
-    jest.spyOn(userRepository, 'save');
+    const title = "Test Note";
+    const content = "This is a test note";
+    jest.spyOn(noteRepository, 'save');
     
     // Act
-    const command = new CreateUserCommand({ email });
+    const command = new CreateNoteCommand({ title, content });
     const result = await handler.execute(command);
     
     // Assert
     expect(result.isSuccess()).toBe(true);
-    expect(userRepository.save).toHaveBeenCalled();
+    expect(noteRepository.save).toHaveBeenCalled();
     expect(typeof result.data).toBe('string'); // ID was returned
   });
   
-  it('should fail when email is invalid', async () => {
+  it('should fail when title is empty', async () => {
     // Act
-    const command = new CreateUserCommand({ email: 'invalid-email' });
+    const command = new CreateNoteCommand({ title: '', content: 'Content' });
     const result = await handler.execute(command);
     
     // Assert
     expect(result.isFailure()).toBe(true);
-    expect(result.error).toBeInstanceOf(InvalidEmailError);
+    expect(result.error).toBeInstanceOf(InvalidNoteTitleError);
   });
 });
 ```
@@ -301,35 +313,41 @@ For features that span multiple bounded contexts:
 3. Ensure each context maintains its own domain model integrity
 4. Use saga pattern for complex workflows across boundaries
 
-Example: Saga to manage user registration flow:
+Example: Saga to manage note creation flow with security:
 
 ```typescript
-// src/Contexts/Users/Application/Sagas/UserRegistrationSaga.ts
-export class UserRegistrationSaga {
+// src/Contexts/Notes/Application/Sagas/NoteCreationSaga.ts
+export class NoteCreationSaga {
   constructor(
     private commandBus: CommandBus,
     private eventBus: EventBus
   ) {
     // Subscribe to relevant events
-    this.eventBus.subscribe(UserCreatedEvent, this.onUserCreated.bind(this));
-    this.eventBus.subscribe(UserVerifiedEvent, this.onUserVerified.bind(this));
+    this.eventBus.subscribe(NoteCreatedEvent, this.onNoteCreated.bind(this));
+    this.eventBus.subscribe(NoteAssignedEvent, this.onNoteAssigned.bind(this));
   }
 
-  private async onUserCreated(event: UserCreatedEvent): Promise<void> {
-    // When user is created, initiate verification process
+  private async onNoteCreated(event: NoteCreatedEvent): Promise<void> {
+    // When note is created, log the operation in Tracker
     await this.commandBus.dispatch(
-      new SendVerificationEmailCommand({
-        userId: event.payload.id,
-        email: event.payload.email
+      new TrackOperationCommand({
+        traceId: event.metadata.traceId,
+        operationType: 'NOTE_CREATED',
+        entityId: event.payload.noteId,
+        data: {
+          title: event.payload.title
+        }
       })
     );
   }
 
-  private async onUserVerified(event: UserVerifiedEvent): Promise<void> {
-    // When user is verified, update user status
+  private async onNoteAssigned(event: NoteAssignedEvent): Promise<void> {
+    // When note is assigned to user, update permissions
     await this.commandBus.dispatch(
-      new ActivateUserCommand({
-        userId: event.payload.id
+      new UpdatePermissionsCommand({
+        userId: event.payload.userId,
+        resourceId: event.payload.noteId,
+        permission: 'OWNER'
       })
     );
   }

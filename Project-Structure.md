@@ -6,10 +6,21 @@ The project is organized according to Clean Architecture and DDD principles, wit
 
 ```
 src/
-├── @Primitives/              # Core abstractions and base classes
 ├── Bootstrap/                # Application setup and configuration
 │   └── Fastify/              # Fastify server configuration
 ├── Contexts/                 # Bounded contexts (business domains)
+│   ├── @SharedKernel/        # Core abstractions and base classes
+│   │   ├── Domain/           # Domain layer primitives
+│   │   │   ├── DDD/          # DDD building blocks
+│   │   │   ├── Application/  # Application abstractions
+│   │   │   ├── Services/     # Domain services
+│   │   │   └── Utils/        # Domain utilities
+│   │   ├── Infrastructure/   # Shared infrastructure
+│   │   │   ├── DataSources/  # Data source implementations
+│   │   │   └── EventBus/     # Event bus implementations
+│   │   └── Presentation/     # Shared presentation components
+│   │       └── API/          # Shared API components
+│   │
 │   ├── Tracker/              # Tracker bounded context
 │   │   ├── Application/      # Application layer (use cases)
 │   │   │   ├── Queries/      # Query handlers
@@ -24,14 +35,32 @@ src/
 │   │   │   └── API/          # API controllers and routes
 │   │   └── module.local.ts   # Module configuration
 │   │
-│   └── Users/                # Users bounded context
+│   ├── Security/             # Security bounded context
+│   │   ├── Application/      # Application layer (use cases)
+│   │   │   ├── Commands/     # Command handlers
+│   │   │   ├── Events/       # Event handlers
+│   │   │   ├── Queries/      # Query handlers
+│   │   │   └── DTOs.ts       # Data Transfer Objects
+│   │   ├── Domain/           # Domain layer (business logic)
+│   │   │   ├── Account/      # Account entity and related components
+│   │   │   └── Auth/         # Authentication components
+│   │   ├── Infrastructure/   # Infrastructure layer
+│   │   │   ├── Queries/      # Query service implementations
+│   │   │   ├── Repositories/ # Repository implementations
+│   │   │   └── Services/     # Additional services
+│   │   ├── Presentation/     # Presentation layer (API)
+│   │   │   └── API/          # API controllers and routes
+│   │   ├── module.local.ts   # Local module configuration
+│   │   └── module.mock.ts    # Mock module configuration for testing
+│   │
+│   └── Notes/                # Notes bounded context
 │       ├── Application/      # Application layer (use cases)
 │       │   ├── Commands/     # Command handlers
 │       │   ├── Events/       # Event handlers
 │       │   ├── Queries/      # Query handlers
 │       │   └── DTOs.ts       # Data Transfer Objects
 │       ├── Domain/           # Domain layer (business logic)
-│       │   └── User/         # User entity and related components
+│       │   └── Note/         # Note entity and related components
 │       ├── Infrastructure/   # Infrastructure layer
 │       │   ├── Queries/      # Query service implementations
 │       │   └── Repositories/ # Repository implementations
@@ -39,18 +68,11 @@ src/
 │       │   └── API/          # API controllers and routes
 │       ├── module.local.ts   # Local module configuration
 │       └── module.mock.ts    # Mock module configuration for testing
-│
-└── SharedKernel/             # Cross-cutting concerns
-    ├── Infrastructure/       # Shared infrastructure
-    │   ├── DataSources/      # Data source implementations
-    │   └── EventEmitter/     # Event emitter implementations
-    └── Presentation/         # Shared presentation components
-        └── API/              # Shared API components
 ```
 
 ## Key Directories
 
-### @Primitives
+### @SharedKernel
 
 Core abstractions and base classes that form the foundation of the application:
 
@@ -80,17 +102,10 @@ Each bounded context represents a distinct business domain:
 - **Presentation Layer**: Controllers, routes, DTOs
 - **Module Configuration**: Wiring everything together
 
-The project currently has two main contexts:
-1. **Users**: Managing user creation and queries
-2. **Tracker**: Tracking and querying operations
-
-### SharedKernel
-
-Components used across multiple bounded contexts:
-
-- Cross-cutting concerns
-- Common infrastructure (datasources, event emitting)
-- Shared API components
+The project currently has three main contexts:
+1. **Notes**: Managing note creation and queries
+2. **Security**: Managing authentication and authorization
+3. **Tracker**: Tracking and querying operations
 
 ## Layer Responsibilities
 

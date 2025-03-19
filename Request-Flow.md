@@ -8,8 +8,8 @@ Commands are used to modify state in the system. Here's how a command flows thro
 
 ```
 Client → Controller → Command → Application → CommandHandler → Domain Logic → Repository
-                                                                   ↓
-                                                             Domain Event → EventHandler
+                                                               ↓
+                                                         Domain Event → EventHandler
 ```
 
 ### Step-by-Step Flow
@@ -45,24 +45,25 @@ Client → Controller → Command → Application → CommandHandler → Domain 
 ### Example Command Flow
 
 ```typescript
-// 1. Client sends HTTP POST to /users
-// Request body: { "email": "user@example.com" }
+// 1. Client sends HTTP POST to /notes
+// Request body: { "title": "My Note", "content": "This is my first note" }
 
 // 2. Controller processes request
-async createUser(
+async createNote(
   request: FastifyRequest<{
-    Body: { email: string };
+    Body: { title: string; content: string };
   }>,
   reply: FastifyReply
 ): Promise<void> {
   try {
     // 3. Command dispatch
-    const command = new CreateUserCommand({
-      email: request.body.email
+    const command = new CreateNoteCommand({
+      title: request.body.title,
+      content: request.body.content
     });
 
     const result = await this.application.getCommandHandlerFor(
-      CreateUserCommand
+      CreateNoteCommand
     ).execute(command);
 
     if (result.isFailure()) {
@@ -85,19 +86,22 @@ async createUser(
   }
 }
 
-// 4. Command handling (in CreateUserCommandHandler)
-async execute(command: CreateUserCommand): Promise<ResultValue<string>> {
+// 4. Command handling (in CreateNoteCommandHandler)
+async execute(command: CreateNoteCommand): Promise<ResultValue<string>> {
   // Create domain entity
-  const userResult = User.create(command.payload.email);
-  if (userResult.isFailure()) return Result.fail(userResult.error);
+  const noteResult = Note.create({
+    title: command.payload.title,
+    content: command.payload.content
+  });
+  if (noteResult.isFailure()) return Result.fail(noteResult.error);
   
-  const user = userResult.data;
+  const note = noteResult.data;
   
   // Save entity
-  await this.userRepository.save(user);
+  await this.noteRepository.save(note);
   
   // Return ID
-  return Result.ok(user.id);
+  return Result.ok(note.id);
 }
 ```
 
@@ -134,24 +138,24 @@ Client → Controller → Application → QueryHandler → Query Service → Dat
 ### Example Query Flow
 
 ```typescript
-// 1. Client sends HTTP GET to /users
+// 1. Client sends HTTP GET to /notes
 
 // 2. Controller processes request
-async getUsers(
+async getNotes(
   request: FastifyRequest,
   reply: FastifyReply
 ): Promise<void> {
   try {
     // 3. Query handling
-    const users = await this.application.getQueryHandlerFor<
+    const notes = await this.application.getQueryHandlerFor<
       void,
-      UserDTO[]
-    >('GetUsers').execute();
+      NoteDTO[]
+    >('GetNotes').execute();
 
     // 4. Response formatting
     return reply.code(200).send({
       success: true,
-      users,
+      notes,
     });
   } catch (error) {
     return reply.code(500).send({
@@ -162,26 +166,27 @@ async getUsers(
 }
 
 // Query handler implementation
-export class GetUsersQueryHandler extends QueryHandler<void, UserDTO[]> {
-  constructor(private userQueries: IUserQueries) {
+export class GetNotesQueryHandler extends QueryHandler<void, NoteDTO[]> {
+  constructor(private noteQueries: INoteQueries) {
     super();
   }
   
-  async execute(): Promise<UserDTO[]> {
-    return this.userQueries.getAll();
+  async execute(): Promise<NoteDTO[]> {
+    return this.noteQueries.getAll();
   }
 }
 
 // Query service implementation
-export class InMemoryUserQueries implements IUserQueries {
+export class InMemoryNoteQueries implements INoteQueries {
   constructor(private dataSource: DataSource) {}
   
-  async getAll(): Promise<UserDTO[]> {
-    const users = this.dataSource.getCollection<User>('users');
-    return Object.values(users).map(user => ({
-      id: user.id,
-      email: user.email.value,
-      isActive: user.isActive
+  async getAll(): Promise<NoteDTO[]> {
+    const notes = this.dataSource.getCollection<Note>('notes');
+    return Object.values(notes).map(note => ({
+      id: note.id,
+      title: note.title,
+      content: note.content,
+      createdAt: note.createdAt
     }));
   }
 }

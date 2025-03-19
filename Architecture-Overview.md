@@ -25,10 +25,10 @@ Dependencies point inward, with inner layers having no knowledge of outer layers
 
 The project applies DDD principles:
 
-- **Bounded Contexts**: Separate domains (Users, Tracker) with clear boundaries
+- **Bounded Contexts**: Separate domains (Notes, Security, Tracker) with clear boundaries
 - **Ubiquitous Language**: Consistent terminology within each context
-- **Entity Objects**: Objects with identity and lifecycle (User)
-- **Value Objects**: Immutable objects representing attributes (UserEmail, UserId)
+- **Entity Objects**: Objects with identity and lifecycle (Note, Account)
+- **Value Objects**: Immutable objects representing attributes (Email, Id)
 - **Domain Services**: Domain-specific operations that don't belong to entities
 - **Repositories**: Abstraction for persistence
 - **Domain Events**: Communication of state changes
@@ -38,8 +38,8 @@ The project applies DDD principles:
 
 The project implements Command Query Responsibility Segregation:
 
-- **Commands**: Write operations that modify state (CreateUser)
-- **Queries**: Read operations that return data without side effects (GetUsers)
+- **Commands**: Write operations that modify state (CreateNote)
+- **Queries**: Read operations that return data without side effects (GetNotes)
 - **Separate Handlers**: Commands and queries handled by separate handlers
 - **Separate Models**: Read and write models can be optimized for their specific use cases
 

@@ -1,6 +1,6 @@
 # Core Components
 
-The Clean DDD Framework is built around several core components that provide the foundation for the application architecture. These core components are defined in the `@Primitives` directory.
+The Clean DDD Framework is built around several core components that provide the foundation for the application architecture. These core components are defined in the `@SharedKernel/Domain` directory.
 
 ## Domain Building Blocks
 
@@ -9,7 +9,7 @@ The Clean DDD Framework is built around several core components that provide the
 Base class for domain entities with identity:
 
 ```typescript
-// Definition in @Primitives/Entity.ts
+// Definition in @SharedKernel/Domain/DDD/Entity.ts
 export abstract class Entity<T = string> {
   #id: T;
 
@@ -39,25 +39,32 @@ export abstract class Entity<T = string> {
 
 ```typescript
 // In a domain entity implementation
-import { Entity } from '@Primitives/Entity';
-import { Result, IResult } from '@Primitives/Result';
+import { Entity } from '@SharedKernel/Domain/DDD/Entity';
+import { Result, IResult } from '@SharedKernel/Domain/Application/Result';
 
-export class User extends Entity {
-  #profile: UserProfile;
+export class Note extends Entity {
+  #title: string;
+  #content: string;
 
-  private constructor(id: string, profile: UserProfile) {
+  private constructor(id: string, title: string, content: string) {
     super(id);
-    this.#profile = profile;
+    this.#title = title;
+    this.#content = content;
   }
 
-  static create(email: string, name: string): IResult<User> {
+  static create(noteDto: INoteDTO): IResult<Note> {
     const id = generateId();
-    const profile = new UserProfile({ name, email });
     
-    return Result.ok(new User(id, profile));
+    if (!noteDto.title) {
+      return Result.fail(new InvalidNoteTitleError());
+    }
+    
+    return Result.ok(new Note(id, noteDto.title, noteDto.content || ''));
   }
   
   // Entity methods that encapsulate business logic
+  get title(): string { return this.#title; }
+  get content(): string { return this.#content; }
 }
 ```
 
@@ -66,12 +73,12 @@ export class User extends Entity {
 Base class for immutable value objects:
 
 ```typescript
-// Definition in @Primitives/ValueObject.ts
-export abstract class ValueObject<T extends Record<string, unknown>> {
-  protected readonly props: T;
+// Definition in @SharedKernel/Domain/DDD/ValueObject.ts
+export abstract class ValueObject<T> {
+  protected readonly value: T;
 
-  constructor(props: T) {
-    this.props = Object.freeze(props);
+  constructor(value: T) {
+    this.value = Object.freeze(value);
   }
 
   public equals(valueObject?: ValueObject<T>): boolean {
@@ -83,7 +90,7 @@ export abstract class ValueObject<T extends Record<string, unknown>> {
       return true;
     }
 
-    return JSON.stringify(this.props) === JSON.stringify(valueObject.props);
+    return JSON.stringify(this.value) === JSON.stringify(valueObject.value);
   }
 }
 ```
@@ -92,24 +99,28 @@ export abstract class ValueObject<T extends Record<string, unknown>> {
 
 ```typescript
 // In a domain value object implementation
-import { ValueObject } from '@Primitives/ValueObject';
-import { Result, IResult } from '@Primitives/Result';
+import { ValueObject } from '@SharedKernel/Domain/DDD/ValueObject';
+import { Result, IResult } from '@SharedKernel/Domain/Application/Result';
 
-export class UserEmail extends ValueObject<{ email: string }> {
-  private constructor(props: { email: string }) {
-    super(props);
+export class Email extends ValueObject<string> {
+  private constructor(email: string) {
+    super(email);
   }
 
   get value(): string {
-    return this.props.email;
+    return this.value;
   }
 
-  static create(email: string): IResult<UserEmail> {
+  static create(email: string): IResult<Email> {
     if (!email || !email.includes('@')) {
       return Result.fail(new InvalidEmailError());
     }
     
-    return Result.ok(new UserEmail({ email }));
+    return Result.ok(new Email(email));
+  }
+  
+  get username(): string {
+    return this.value.split('@')[0];
   }
 }
 ```
@@ -121,7 +132,7 @@ export class UserEmail extends ValueObject<{ email: string }> {
 Base class for all events in the system:
 
 ```typescript
-// Definition in @Primitives/Event.ts
+// Definition in @SharedKernel/Domain/DDD/Event.ts
 export abstract class Event<T = unknown> {
   constructor(public readonly payload: T) {}
 }
@@ -131,10 +142,10 @@ export abstract class Event<T = unknown> {
 
 ```typescript
 // In a domain event implementation
-import { Event } from '@Primitives/Event';
+import { Event } from '@SharedKernel/Domain/DDD/Event';
 
-export class UserCreatedEvent extends Event<{ userId: string; email: string }> {
-  static readonly TYPE = 'user.created';
+export class NoteCreatedEvent extends Event<{ noteId: string; title: string }> {
+  static readonly TYPE = 'note.created';
 }
 ```
 
@@ -143,7 +154,7 @@ export class UserCreatedEvent extends Event<{ userId: string; email: string }> {
 Abstract base class for handling events:
 
 ```typescript
-// Definition in @Primitives/EventHandler.ts
+// Definition in @SharedKernel/Domain/Application/EventHandler.ts
 export abstract class EventHandler<E extends Event> {
   abstract execute(event: E): Promise<void>;
 }
@@ -153,17 +164,17 @@ export abstract class EventHandler<E extends Event> {
 
 ```typescript
 // In an event handler implementation
-import { EventHandler } from '@Primitives/EventHandler';
-import { UserCreatedEvent } from '@Contexts/Users/Domain/User/Events/UserCreatedEvent';
+import { EventHandler } from '@SharedKernel/Domain/Application/EventHandler';
+import { NoteCreatedEvent } from '@Contexts/Notes/Domain/Note/Events/NoteCreatedEvent';
 
-export class UserCreatedHandler extends EventHandler<UserCreatedEvent> {
+export class NoteCreatedHandler extends EventHandler<NoteCreatedEvent> {
   constructor(private notificationService: INotificationService) {
     super();
   }
 
-  async execute(event: UserCreatedEvent): Promise<void> {
-    const { userId, email } = event.payload;
-    await this.notificationService.sendWelcomeEmail(email);
+  async execute(event: NoteCreatedEvent): Promise<void> {
+    const { noteId, title } = event.payload;
+    await this.notificationService.sendNotification(`New note created: ${title}`);
     // Additional handling logic
   }
 }
@@ -174,7 +185,7 @@ export class UserCreatedHandler extends EventHandler<UserCreatedEvent> {
 Interface for event publishing and subscription:
 
 ```typescript
-// Definition in @Primitives/EventBus.ts
+// Definition in @SharedKernel/Domain/Services/EventBus.ts
 export interface EventBus {
   publish(event: Event): Promise<void>;
   subscribe<E extends Event>(
@@ -188,23 +199,23 @@ export interface EventBus {
 
 ```typescript
 // In a command handler or service
-import { EventBus } from '@Primitives/EventBus';
-import { UserCreatedEvent } from '@Contexts/Users/Domain/User/Events/UserCreatedEvent';
+import { EventBus } from '@SharedKernel/Domain/Services/EventBus';
+import { NoteCreatedEvent } from '@Contexts/Notes/Domain/Note/Events/NoteCreatedEvent';
 
-export class CreateUserCommandHandler extends CommandHandler<CreateUserCommand> {
+export class CreateNoteCommandHandler extends CommandHandler<CreateNoteCommand> {
   // ...
   
-  async execute(command: CreateUserCommand, eventBus: EventBus): Promise<IResult<string>> {
-    // Create and save user
-    const user = await this.userRepository.save(userEntity);
+  async execute(command: CreateNoteCommand, eventBus: EventBus): Promise<IResult<string>> {
+    // Create and save note
+    const note = await this.noteRepository.save(noteEntity);
     
     // Publish event
-    await eventBus.publish(new UserCreatedEvent({
-      userId: user.id, 
-      email: user.email.value
+    await eventBus.publish(new NoteCreatedEvent({
+      noteId: note.id, 
+      title: note.title
     }));
     
-    return Result.ok(user.id);
+    return Result.ok(note.id);
   }
 }
 ```
@@ -214,7 +225,7 @@ export class CreateUserCommandHandler extends CommandHandler<CreateUserCommand> 
 Interface for event emission and listening:
 
 ```typescript
-// Definition in @Primitives/EventEmitter.ts
+// Definition in @SharedKernel/Domain/Services/EventEmitter.ts
 export interface EventEmitter {
   emit(eventName: string, payload: unknown): Promise<void>;
   on(eventName: string, callback: (payload: unknown) => Promise<void>): void;
@@ -225,7 +236,7 @@ export interface EventEmitter {
 
 ```typescript
 // In an infrastructure implementation
-import { EventEmitter } from '@Primitives/EventEmitter';
+import { EventEmitter } from '@SharedKernel/Domain/Services/EventEmitter';
 
 export class InMemoryEventEmitter implements EventEmitter {
   #events: Map<string, ((payload: unknown) => Promise<void>)[]> = new Map();
@@ -250,7 +261,7 @@ export class InMemoryEventEmitter implements EventEmitter {
 Processes commands and produces results:
 
 ```typescript
-// Definition in @Primitives/CommandHandler.ts
+// Definition in @SharedKernel/Domain/Application/CommandHandler.ts
 export abstract class CommandHandler<C extends Event> {
   abstract execute(command: C): Promise<Result<unknown>>;
 }
@@ -260,39 +271,39 @@ export abstract class CommandHandler<C extends Event> {
 
 ```typescript
 // In a command handler implementation
-import { CommandHandler } from '@Primitives/CommandHandler';
-import { Result, IResult } from '@Primitives/Result';
-import { EventBus } from '@Primitives/EventBus';
-import { CreateUserCommandEvent } from '@Contexts/Users/Application/Commands/CreateUser/CreateUserCommandEvent';
+import { CommandHandler } from '@SharedKernel/Domain/Application/CommandHandler';
+import { Result, IResult } from '@SharedKernel/Domain/Application/Result';
+import { EventBus } from '@SharedKernel/Domain/Services/EventBus';
+import { CreateNoteCommandEvent } from '@Contexts/Notes/Application/Commands/CreateNote/CreateNoteCommandEvent';
 
-export class CreateUserCommandHandler extends CommandHandler<CreateUserCommandEvent> {
+export class CreateNoteCommandHandler extends CommandHandler<CreateNoteCommandEvent> {
   constructor(
-    private userRepository: IUserRepository
+    private noteRepository: INoteRepository
   ) {
     super();
   }
   
-  async execute({ payload }: CreateUserCommandEvent, eventBus: EventBus): Promise<IResult<string>> {
-    const { email, name } = payload;
+  async execute({ payload }: CreateNoteCommandEvent, eventBus: EventBus): Promise<IResult<string>> {
+    const { title, content } = payload;
     
     // Create domain entity
-    const userResult = User.create(email, name);
-    if (userResult.isFailure()) {
-      return Result.fail(userResult.error);
+    const noteResult = Note.create({ title, content });
+    if (noteResult.isFailure()) {
+      return Result.fail(noteResult.error);
     }
     
-    const user = userResult.data;
+    const note = noteResult.data;
     
     // Save entity
-    await this.userRepository.save(user);
+    await this.noteRepository.save(note);
     
     // Publish domain event
-    await eventBus.publish(new UserCreatedEvent({
-      userId: user.id,
-      email: user.email.value
+    await eventBus.publish(new NoteCreatedEvent({
+      noteId: note.id,
+      title: note.title
     }));
     
-    return Result.ok(user.id);
+    return Result.ok(note.id);
   }
 }
 ```
@@ -304,7 +315,7 @@ export class CreateUserCommandHandler extends CommandHandler<CreateUserCommandEv
 Retrieves data without side effects:
 
 ```typescript
-// Definition in @Primitives/QueryHandler.ts
+// Definition in @SharedKernel/Domain/Application/QueryHandler.ts
 export abstract class QueryHandler<P, R> {
   abstract execute(params: P): Promise<R>;
 }
@@ -314,38 +325,38 @@ export abstract class QueryHandler<P, R> {
 
 ```typescript
 // In a query handler implementation
-import { QueryHandler } from '@Primitives/QueryHandler';
-import { Result } from '@Primitives/Result';
+import { QueryHandler } from '@SharedKernel/Domain/Application/QueryHandler';
+import { Result } from '@SharedKernel/Domain/Application/Result';
 
-interface GetUsersQueryParams {
+interface GetNotesQueryParams {
   limit?: number;
   offset?: number;
 }
 
-interface GetUsersQueryResult {
-  users: Array<{
+interface GetNotesQueryResult {
+  notes: Array<{
     id: string;
-    email: string;
-    name: string;
+    title: string;
+    content: string;
   }>;
   total: number;
 }
 
-export class GetUsersQueryHandler extends QueryHandler<GetUsersQueryParams, GetUsersQueryResult> {
-  constructor(private userQueries: IUserQueries) {
+export class GetNotesQueryHandler extends QueryHandler<GetNotesQueryParams, GetNotesQueryResult> {
+  constructor(private noteQueries: INoteQueries) {
     super();
   }
   
-  async execute(params: GetUsersQueryParams): Promise<GetUsersQueryResult> {
+  async execute(params: GetNotesQueryParams): Promise<GetNotesQueryResult> {
     const { limit = 10, offset = 0 } = params;
-    const users = await this.userQueries.findAll({ limit, offset });
-    const total = await this.userQueries.count();
+    const notes = await this.noteQueries.findAll({ limit, offset });
+    const total = await this.noteQueries.count();
     
     return {
-      users: users.map(user => ({
-        id: user.id,
-        email: user.email,
-        name: user.name
+      notes: notes.map(note => ({
+        id: note.id,
+        title: note.title,
+        content: note.content
       })),
       total
     };
@@ -358,7 +369,7 @@ export class GetUsersQueryHandler extends QueryHandler<GetUsersQueryParams, GetU
 Base interface for query services:
 
 ```typescript
-// Definition in @Primitives/QueriesService.ts
+// Definition in @SharedKernel/Domain/DDD/QueriesService.ts
 export interface QueriesService {
   // QueriesService is a marker interface
   // Actual query methods are defined in specific interfaces
@@ -369,32 +380,32 @@ export interface QueriesService {
 
 ```typescript
 // In a domain query service interface
-import { QueriesService } from '@Primitives/QueriesService';
+import { QueriesService } from '@SharedKernel/Domain/DDD/QueriesService';
 
-export interface IUserQueries extends QueriesService {
-  findAll(options?: { limit?: number; offset?: number }): Promise<UserDTO[]>;
-  findById(id: string): Promise<UserDTO | null>;
+export interface INoteQueries extends QueriesService {
+  findAll(options?: { limit?: number; offset?: number }): Promise<NoteDTO[]>;
+  findById(id: string): Promise<NoteDTO | null>;
   count(): Promise<number>;
 }
 
 // In an infrastructure implementation
-import { IUserQueries } from '@Contexts/Users/Domain/User/Ports/IUserQueries';
+import { INoteQueries } from '@Contexts/Notes/Domain/Note/Ports/INoteQueries';
 
-export class InMemoryUserQueries implements IUserQueries {
-  #users: Map<string, UserDTO> = new Map();
+export class InMemoryNoteQueries implements INoteQueries {
+  #notes: Map<string, NoteDTO> = new Map();
   
-  async findAll(options?: { limit?: number; offset?: number }): Promise<UserDTO[]> {
+  async findAll(options?: { limit?: number; offset?: number }): Promise<NoteDTO[]> {
     const { limit = 10, offset = 0 } = options || {};
-    return Array.from(this.#users.values())
+    return Array.from(this.#notes.values())
       .slice(offset, offset + limit);
   }
   
-  async findById(id: string): Promise<UserDTO | null> {
-    return this.#users.get(id) || null;
+  async findById(id: string): Promise<NoteDTO | null> {
+    return this.#notes.get(id) || null;
   }
   
   async count(): Promise<number> {
-    return this.#users.size;
+    return this.#notes.size;
   }
 }
 ```
@@ -406,7 +417,7 @@ export class InMemoryUserQueries implements IUserQueries {
 Represents the outcome of an operation:
 
 ```typescript
-// Definition in @Primitives/Result.ts
+// Definition in @SharedKernel/Domain/Application/Result.ts
 export interface IResult<T> {
   isSuccess(): this is { data: T };
   isFailure(): this is { error: Error };
@@ -462,33 +473,33 @@ export class Result<T> implements IResult<T> {
 
 ```typescript
 // In a domain entity or service
-import { Result, IResult } from '@Primitives/Result';
+import { Result, IResult } from '@SharedKernel/Domain/Application/Result';
 
-export class UserEmail {
-  private constructor(private readonly email: string) {}
+export class NoteTitle {
+  private constructor(private readonly title: string) {}
 
-  static create(email: string): IResult<UserEmail> {
-    if (!email || !email.includes('@')) {
-      return Result.fail(new InvalidEmailError('Invalid email format'));
+  static create(title: string): IResult<NoteTitle> {
+    if (!title || title.trim().length === 0) {
+      return Result.fail(new InvalidNoteTitleError('Title cannot be empty'));
     }
 
-    return Result.ok(new UserEmail(email));
+    return Result.ok(new NoteTitle(title));
   }
 
   get value(): string {
-    return this.email;
+    return this.title;
   }
 }
 
 // Example usage in application layer
-const emailResult = UserEmail.create(emailInput);
+const titleResult = NoteTitle.create(titleInput);
 
-if (emailResult.isFailure()) {
-  return Result.fail(emailResult.error);
+if (titleResult.isFailure()) {
+  return Result.fail(titleResult.error);
 }
 
-const email = emailResult.data;
-// Continue with valid email
+const title = titleResult.data;
+// Continue with valid title
 ```
 
 ## Module System
@@ -498,7 +509,7 @@ const email = emailResult.data;
 Represents a bounded context with its handlers and services:
 
 ```typescript
-// Definition in @Primitives/Module.ts
+// Definition in @SharedKernel/Domain/Application/Module.ts
 export interface Module<ModuleType = unknown> {
   name: Symbol;
   commandHandlers: Map<new (...args: any[]) => Event, CommandHandler<Event>>;
@@ -515,35 +526,34 @@ export interface Module<ModuleType = unknown> {
 
 ```typescript
 // In a context module definition
-import { ModuleBuilder } from '@Primitives';
-import { CreateUserCommandEvent } from '@Contexts/Users/Application/Commands/CreateUser/CreateUserCommandEvent';
-import { CreateUserCommandHandler } from '@Contexts/Users/Application/Commands/CreateUser/CreateUserCommandHandler';
-import { GetUsersQueryHandler } from '@Contexts/Users/Application/Queries/GetUsers/GetUsersQueryHandler';
-import { UserCreatedEvent } from '@Contexts/Users/Domain/User/Events/UserCreatedEvent';
-import { UserCreatedHandler } from '@Contexts/Users/Application/Events/UserCreatedHandler';
-import { InMemoryUserRepository } from '@Contexts/Users/Infrastructure/Repositories/InMemoryUserRepository';
-import { InMemoryUserQueries } from '@Contexts/Users/Infrastructure/Queries/InMemoryUserQueries';
+import { ModuleBuilder } from '@SharedKernel/Domain/Application/Module';
+import { CreateNoteCommandEvent } from '@Contexts/Notes/Application/Commands/CreateNote/CreateNoteCommandEvent';
+import { CreateNoteCommandHandler } from '@Contexts/Notes/Application/Commands/CreateNote/CreateNoteCommandHandler';
+import { GetNotesQueryHandler } from '@Contexts/Notes/Application/Queries/GetNotes/GetNotesQueryHandler';
+import { NoteCreatedEvent } from '@Contexts/Notes/Domain/Note/Events/NoteCreatedEvent';
+import { NoteCreatedHandler } from '@Contexts/Notes/Application/Events/NoteCreatedHandler';
+import { InMemoryNoteRepository } from '@Contexts/Notes/Infrastructure/Repositories/InMemoryNoteRepository';
+import { InMemoryNoteQueries } from '@Contexts/Notes/Infrastructure/Queries/InMemoryNoteQueries';
 
 // Create infrastructure dependencies
-const userRepository = new InMemoryUserRepository();
-const userQueries = new InMemoryUserQueries();
+const noteRepository = new InMemoryNoteRepository();
+const noteQueries = new InMemoryNoteQueries();
 
 // Build and register module
-export const usersModule = new ModuleBuilder(Symbol('Users'))
+export const notesModule = new ModuleBuilder(Symbol('Notes'))
   .setCommand({
-    event: CreateUserCommandEvent,
-    handler: new CreateUserCommandHandler({ 
-      userRepository, 
-      userQueries 
+    event: CreateNoteCommandEvent,
+    handler: new CreateNoteCommandHandler({ 
+      noteRepository
     })
   })
   .setQuery({
-    name: 'getUsers',
-    handler: new GetUsersQueryHandler(userQueries)
+    name: 'getNotes',
+    handler: new GetNotesQueryHandler(noteQueries)
   })
   .setDomainEvent({
-    event: UserCreatedEvent,
-    handlers: [new UserCreatedHandler()]
+    event: NoteCreatedEvent,
+    handlers: [new NoteCreatedHandler()]
   })
   .build();
 ```
@@ -553,7 +563,7 @@ export const usersModule = new ModuleBuilder(Symbol('Users'))
 Main application container that orchestrates modules:
 
 ```typescript
-// Definition in @Primitives/Application.ts
+// Definition in @SharedKernel/Domain/Application/Application.ts
 export abstract class Application {
   #modules: Map<symbol, GenericModule> = new Map();
   #eventBus: EventBus | undefined;
@@ -600,11 +610,11 @@ export abstract class Application {
 
 ```typescript
 // In an application bootstrap file
-import { Application } from '@Primitives';
+import { Application } from '@SharedKernel/Domain/Application/Application';
 import Fastify from 'fastify';
 import { localTrackerModule } from '@Contexts/Tracker/module.local';
-import { localUsersModule } from '@Contexts/Users/module.local';
-import { userRoutes } from '@Contexts/Users/Presentation/API/REST/Routes';
+import { localNotesModule } from '@Contexts/Notes/module.local';
+import { noteRoutes } from '@Contexts/Notes/Presentation/API/REST/Routes';
 import { operationRoutes } from '@Contexts/Tracker/Presentation/API/REST/Routes';
 
 class FastifyApplication extends Application {
@@ -635,12 +645,12 @@ class FastifyApplication extends Application {
 export default await new FastifyApplication()
   .setEventBus(localTrackerModule.eventBus)
   .registerModule(localTrackerModule)
-  .registerModule(localUsersModule)
+  .registerModule(localNotesModule)
   .registerRoutes('/operations', operationRoutes, {
     trackerModule: localTrackerModule,
   })
-  .registerRoutes('/users', userRoutes, {
-    usersModule: localUsersModule,
+  .registerRoutes('/notes', noteRoutes, {
+    notesModule: localNotesModule,
   })
   .run();
 ```
@@ -653,7 +663,7 @@ Tracks the lifecycle of a command or event:
 
 ```typescript
 // Definition in @Contexts/Tracker/Domain/TrackedOperation/TrackedOperation.ts
-import { Event, Result, IResult, EventBus } from '@Primitives';
+import { Event, Result, IResult, EventBus } from '@SharedKernel/Domain';
 import { OperationStatus, IOperation } from './DTOs';
 
 export class Operation<T extends Event<unknown>> implements IOperation<T> {
@@ -705,10 +715,10 @@ export class Operation<T extends Event<unknown>> implements IOperation<T> {
 
 ```typescript
 // In an operation event bus implementation
-import { EventBus, Event, EventHandler, CommandHandler, IEventEmitter } from '@Primitives';
+import { EventBus, Event, EventHandler, CommandHandler } from '@SharedKernel/Domain';
 import { Operation, IOperationRepository } from '@Contexts/Tracker/Domain/TrackedOperation';
 
-export class OperatedEventBus implements EventBus {
+export class TrackedEventBus implements EventBus {
   #eventEmitter: IEventEmitter;
   #operationRepository: IOperationRepository | undefined;
 
@@ -766,8 +776,8 @@ export enum OperationStatus {
 Base abstract class defining the contract for persistence:
 
 ```typescript
-// Definition in @Primitives/Repository.ts
-import { DataSource } from '@Primitives/DataSource';
+// Definition in @SharedKernel/Domain/DDD/Repository.ts
+import { DataSource } from '@SharedKernel/Domain/Services/DataSource';
 
 export abstract class Repository<T> {
   abstract dataSource: DataSource<T>;
@@ -778,16 +788,16 @@ export abstract class Repository<T> {
 
 ```typescript
 // In a domain repository interface
-import { Repository } from '@Primitives/Repository';
-import { IUser } from '@Contexts/Users/Domain/User/DTOs';
+import { Repository } from '@SharedKernel/Domain/DDD/Repository';
+import { INote } from '@Contexts/Notes/Domain/Note/DTOs';
 
-export interface IUserRepository extends Repository<IUser> {
+export interface INoteRepository extends Repository<INote> {
   nextIdentity(): Promise<string>;
-  save(user: IUser): Promise<void>;
+  save(note: INote): Promise<void>;
 }
 
 // In a data source definition
-import { DataSource } from '@Primitives/DataSource';
+import { DataSource } from '@SharedKernel/Domain/Services/DataSource';
 
 export class InMemoryDataSource<Model> extends DataSource<Model> {
   collection = new Map<string, Model>();
@@ -795,15 +805,15 @@ export class InMemoryDataSource<Model> extends DataSource<Model> {
 }
 
 // In an infrastructure implementation
-import { IUserRepository } from '@Contexts/Users/Domain/User/Ports/IUserRepository';
-import { IUser } from '@Contexts/Users/Domain/User/DTOs';
+import { INoteRepository } from '@Contexts/Notes/Domain/Note/Ports/INoteRepository';
+import { INote } from '@Contexts/Notes/Domain/Note/DTOs';
 import { InMemoryDataSource } from '@SharedKernel/Infrastructure/DataSources/InMemoryDataSource';
 import { v4 as uuidv4 } from 'uuid';
 
-export class InMemoryUserRepository implements IUserRepository {
-  dataSource: InMemoryDataSource<IUser>;
+export class InMemoryNoteRepository implements INoteRepository {
+  dataSource: InMemoryDataSource<INote>;
 
-  constructor(dataSource: InMemoryDataSource<IUser>) {
+  constructor(dataSource: InMemoryDataSource<INote>) {
     this.dataSource = dataSource;
   }
 
@@ -811,8 +821,8 @@ export class InMemoryUserRepository implements IUserRepository {
     return uuidv4();
   }
 
-  async save(user: IUser): Promise<void> {
-    this.dataSource.collection.set(user._id, user);
+  async save(note: INote): Promise<void> {
+    this.dataSource.collection.set(note._id, note);
   }
 }
 ```
@@ -824,7 +834,7 @@ export class InMemoryUserRepository implements IUserRepository {
 Base abstract class for data source implementations:
 
 ```typescript
-// Definition in @Primitives/DataSource.ts
+// Definition in @SharedKernel/Domain/Services/DataSource.ts
 export abstract class DataSource<T> {
   abstract collection: Map<string, T>;
   abstract resetCollection(): void;
@@ -835,7 +845,7 @@ export abstract class DataSource<T> {
 
 ```typescript
 // In a shared kernel infrastructure implementation
-import { DataSource } from '@Primitives/DataSource';
+import { DataSource } from '@SharedKernel/Domain/Services/DataSource';
 
 export class InMemoryDataSource<Model> extends DataSource<Model> {
   collection = new Map<string, Model>();
@@ -850,7 +860,7 @@ export class InMemoryDataSource<Model> extends DataSource<Model> {
 Base class for application exceptions:
 
 ```typescript
-// Definition in @Primitives/Exception.ts
+// Definition in @SharedKernel/Domain/DDD/Exception.ts
 export abstract class Exception extends Error {
   constructor(message: string) {
     super(message);
@@ -863,16 +873,16 @@ export abstract class Exception extends Error {
 
 ```typescript
 // In a domain exception definition
-import { Exception } from '@Primitives/Exception';
+import { Exception } from '@SharedKernel/Domain/DDD/Exception';
 
-export class UserNotFoundException extends Exception {
-  constructor(userId: string) {
-    super(`User with ID ${userId} not found`);
+export class NoteNotFoundException extends Exception {
+  constructor(noteId: string) {
+    super(`Note with ID ${noteId} not found`);
   }
 }
 
-export class InvalidEmailError extends Exception {
-  constructor(message: string = 'Email is invalid') {
+export class InvalidNoteTitleError extends Exception {
+  constructor(message: string = 'Note title is invalid') {
     super(message);
   }
 }
@@ -883,8 +893,8 @@ export class InvalidEmailError extends Exception {
 Abstract base class for handling exceptions:
 
 ```typescript
-// Definition in @Primitives/ExceptionHandler.ts
-import { Exception } from '@Primitives/Exception';
+// Definition in @SharedKernel/Domain/Application/ExceptionHandler.ts
+import { Exception } from '@SharedKernel/Domain/DDD/Exception';
 
 export abstract class ExceptionHandler<E extends Exception> {
   abstract execute(exception: E): Promise<void>;
@@ -895,17 +905,17 @@ export abstract class ExceptionHandler<E extends Exception> {
 
 ```typescript
 // In an exception handler implementation
-import { ExceptionHandler } from '@Primitives/ExceptionHandler';
-import { UserNotFoundException } from '@Contexts/Users/Domain/User/UserExceptions';
+import { ExceptionHandler } from '@SharedKernel/Domain/Application/ExceptionHandler';
+import { NoteNotFoundException } from '@Contexts/Notes/Domain/Note/NoteExceptions';
 import { Logger } from '@SharedKernel/Infrastructure/Logger';
 
-export class UserNotFoundExceptionHandler extends ExceptionHandler<UserNotFoundException> {
+export class NoteNotFoundExceptionHandler extends ExceptionHandler<NoteNotFoundException> {
   constructor(private logger: Logger) {
     super();
   }
   
-  async execute(exception: UserNotFoundException): Promise<void> {
-    this.logger.warn(`User lookup failed: ${exception.message}`);
+  async execute(exception: NoteNotFoundException): Promise<void> {
+    this.logger.warn(`Note lookup failed: ${exception.message}`);
     // Additional handling logic
   }
 }
@@ -916,7 +926,7 @@ export class UserNotFoundExceptionHandler extends ExceptionHandler<UserNotFoundE
 Base interface for object mapping between layers:
 
 ```typescript
-// Definition in @Primitives/Mapper.ts
+// Definition in @SharedKernel/Domain/DDD/Mapper.ts
 export interface Mapper<Domain, DTO> {
   toDomain(dto: DTO): Domain;
   toDTO(domain: Domain): DTO;
@@ -927,28 +937,25 @@ export interface Mapper<Domain, DTO> {
 
 ```typescript
 // In a domain mapper implementation
-import { Mapper } from '@Primitives/Mapper';
-import { User } from '@Contexts/Users/Domain/User/User';
-import { IUser } from '@Contexts/Users/Domain/User/DTOs';
-import { UserEmail } from '@Contexts/Users/Domain/User/UserEmail';
-import { UserProfile } from '@Contexts/Users/Domain/User/UserProfile';
+import { Mapper } from '@SharedKernel/Domain/DDD/Mapper';
+import { Note } from '@Contexts/Notes/Domain/Note/Note';
+import { INote } from '@Contexts/Notes/Domain/Note/DTOs';
 
-export class UserMapper implements Mapper<User, IUser> {
-  toDomain(dto: IUser): User {
-    return User.create({
+export class NoteMapper implements Mapper<Note, INote> {
+  toDomain(dto: INote): Note {
+    return Note.create({
       id: dto._id,
-      email: dto.profile.email,
-      name: dto.profile.name
+      title: dto.title,
+      content: dto.content
     }).data;
   }
 
-  toDTO(domain: User): IUser {
+  toDTO(domain: Note): INote {
     return {
       _id: domain.id,
-      profile: {
-        email: domain.email.value,
-        name: domain.profile.name
-      }
+      title: domain.title,
+      content: domain.content,
+      createdAt: domain.createdAt
     };
   }
 }
